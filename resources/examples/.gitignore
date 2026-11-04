@@ -1,4 +1,4 @@
 *.sh
 *.errs
-log
+log*
 .vscode
