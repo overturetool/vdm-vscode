@@ -12,62 +12,56 @@ export default class TranslateFeature implements StaticFeature {
     private _selector: DocumentSelector;
     // private _supportWorkDone: boolean = false;
 
-    constructor(
-        private _client: SpecificationLanguageClient,
-        private _language: string,
-    ) {}
+    constructor(private _client: SpecificationLanguageClient) {}
 
     fillClientCapabilities(capabilities: ClientCapabilities): void {
         capabilities.experimental = capabilities.experimental || {};
         let translateCapabilities = capabilities as TranslateClientCapabilities;
         translateCapabilities.experimental.translateProvider = true;
     }
+
     initialize(capabilities: ServerCapabilities, documentSelector: DocumentSelector | undefined): void {
-        let translateCapabilities = (capabilities as TranslateServerCapabilities).experimental.translateProvider;
+        const translateCapabilities = (capabilities as TranslateServerCapabilities).experimental?.translateProvider;
         this._selector = documentSelector;
 
         // Not supported
         if (!translateCapabilities || typeof translateCapabilities == "boolean") return;
 
-        // Find this feature's language among the server-advertised translation targets
-        const languageInfo = translateCapabilities.languages?.find((l) => l.name === this._language);
-
-        if (languageInfo) {
+        for (const languageInfo of translateCapabilities.languages ?? []) {
+            const language = languageInfo.name;
             const provider: TranslateProvider = {
-                doTranslation: (saveUri: Uri, rootUri?: Uri, options?: any) => this.provideTranslation(saveUri, rootUri, options),
+                doTranslation: (saveUri: Uri, rootUri?: Uri, options?: any) => this.provideTranslation(language, saveUri, rootUri, options),
             };
             this._disposables.push(
-                TranslateProviderManager.registerTranslateProvider(this._selector, provider, this._language, languageInfo.description),
+                TranslateProviderManager.registerTranslateProvider(this._selector, provider, language, languageInfo.description),
             );
         }
     }
+
     getState(): FeatureState {
         return { kind: "static" };
     }
+
     dispose(): void {
         while (this._disposables.length) this._disposables.pop().dispose();
     }
 
-    private provideTranslation(saveUri: Uri, rootUri?: Uri, options?: any): Thenable<Uri> {
+    private provideTranslation(language: string, saveUri: Uri, rootUri?: Uri, options?: any): Thenable<Uri> {
         return new Promise((resolve, reject) => {
             // Abort if not for this client
             if (!util.match(this._selector, rootUri)) return reject();
 
             // Setup message parameters
             let params: TranslateParams = {
-                languageId: this._language,
+                languageId: language,
                 saveUri: this._client.code2ProtocolConverter.asUri(saveUri),
                 uri: this._client.code2ProtocolConverter.asUri(rootUri),
                 options: options,
             };
 
             this._client.sendRequest(TranslateRequest.type, params).then(
-                (response) => {
-                    return resolve(this._client.protocol2CodeConverter.asUri(response.uri));
-                },
-                (e) => {
-                    return reject(`Translation failed with error: ${e}`);
-                },
+                (response) => resolve(this._client.protocol2CodeConverter.asUri(response.uri)),
+                (e) => reject(`Translation failed with error: ${e}`),
             );
         });
     }
